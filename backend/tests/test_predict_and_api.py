@@ -36,7 +36,9 @@ def test_predicts_only_games_that_have_not_started(trained_model):
         db.upsert(conn, "games", [_game("0022600010", 1, 1, 2),
                                   _game("0022600011", 2, 3, 4, 50, 48),     # already live
                                   _game("0012600012", 1, 5, 6)], ["game_id"])  # preseason
-    rows = predict.predict_today()
+    noon = predict.pd.Timestamp("2026-11-02T17:00:00Z")   # before the 23:00 UTC tip-offs
+    with mock.patch.object(predict, "now_utc", return_value=noon):
+        rows = predict.predict_today()
     assert [r["game_id"] for r in rows] == ["0022600010"]
     p = rows[0]
     assert 0 < p["home_win_prob"] < 1
@@ -82,3 +84,11 @@ def test_api_rejects_bad_dates_and_empty_days(client):
     assert client.get("/api/games?date=not-a-date").status_code == 400
     assert client.get("/api/games?date=2020-01-01").json()["games"] == []
     assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_never_predicts_after_tipoff_even_if_status_is_stale(trained_model):
+    with db.get_conn() as conn:
+        db.upsert(conn, "games", [_game("0022600030", 1, 1, 2)], ["game_id"])
+    late = predict.pd.Timestamp("2026-11-03T01:00:00Z")   # two hours after tip-off
+    with mock.patch.object(predict, "now_utc", return_value=late):
+        assert predict.predict_today() == []

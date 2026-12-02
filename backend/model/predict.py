@@ -19,10 +19,18 @@ from pipeline.history import current_season
 PREDICT_PREFIXES = ("002", "004", "005", "006")
 
 
+def now_utc():
+    return pd.Timestamp.now(tz="UTC")   # its own function so tests can pin the clock
+
+
 def load_upcoming_games(conn):
     latest = fetch_value(conn, "SELECT MAX(game_date) FROM games")
     games = read_df(conn, "SELECT * FROM games WHERE status = 1 AND game_date = :d", d=latest)
-    return games[games["game_id"].str[:3].isin(PREDICT_PREFIXES)]
+    games = games[games["game_id"].str[:3].isin(PREDICT_PREFIXES)]
+    # Belt and braces: never predict a game whose tip-off time has passed, even
+    # if its saved status hasn't caught up yet.
+    start = pd.to_datetime(games["start_time_utc"], utc=True, errors="coerce")
+    return games[start.isna() | (start > now_utc())]
 
 
 def predict_today():
