@@ -5,7 +5,7 @@ name: Data pipeline
 on:
   schedule:
     - cron: "*/15 0-6,17-23 * * *"   # scores: every 15 minutes during game hours
-    - cron: "0 15,21 * * *"          # predictions: about 11am and 5pm Eastern
+    - cron: "7 15,21 * * *"          # predictions: about 11am and 5pm Eastern
     - cron: "30 */3 * * *"           # headlines: every 3 hours
   workflow_dispatch:                 # adds a "Run workflow" button on the Actions tab
     inputs:
@@ -15,7 +15,7 @@ on:
         default: predict
         options: [predict, today, results, headlines]
 
-# Never run two copies at once (they'd write the same rows).
+
 concurrency:
   group: pipeline
   cancel-in-progress: false
