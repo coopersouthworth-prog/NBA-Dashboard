@@ -92,3 +92,18 @@ def test_never_predicts_after_tipoff_even_if_status_is_stale(trained_model):
     late = predict.pd.Timestamp("2026-11-03T01:00:00Z")   # two hours after tip-off
     with mock.patch.object(predict, "now_utc", return_value=late):
         assert predict.predict_today() == []
+
+
+def test_only_missing_fills_gaps_without_touching_existing(trained_model):
+    with db.get_conn() as conn:
+        db.upsert(conn, "games", [_game("0022600040", 1, 1, 2),
+                                  _game("0022600041", 1, 3, 4)], ["game_id"])
+    noon = predict.pd.Timestamp("2026-11-02T17:00:00Z")
+    with mock.patch.object(predict, "now_utc", return_value=noon):
+        first = predict.predict_today()
+        assert {r["game_id"] for r in first} == {"0022600040", "0022600041"}
+        with db.get_conn() as conn:
+            conn.execute(db.text("DELETE FROM predictions WHERE game_id = '0022600041'"))
+        again = predict.predict_today(only_missing=True)
+        assert [r["game_id"] for r in again] == ["0022600041"]
+        assert predict.predict_today(only_missing=True) == []

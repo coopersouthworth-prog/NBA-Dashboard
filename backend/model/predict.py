@@ -23,9 +23,12 @@ def now_utc():
     return pd.Timestamp.now(tz="UTC")   # its own function so tests can pin the clock
 
 
-def load_upcoming_games(conn):
+def load_upcoming_games(conn, only_missing=False):
     latest = fetch_value(conn, "SELECT MAX(game_date) FROM games")
-    games = read_df(conn, "SELECT * FROM games WHERE status = 1 AND game_date = :d", d=latest)
+    sql = "SELECT * FROM games WHERE status = 1 AND game_date = :d"
+    if only_missing:   # leave predictions that were already made alone
+        sql += " AND game_id NOT IN (SELECT game_id FROM predictions)"
+    games = read_df(conn, sql, d=latest)
     games = games[games["game_id"].str[:3].isin(PREDICT_PREFIXES)]
     # Belt and braces: never predict a game whose tip-off time has passed, even
     # if its saved status hasn't caught up yet.
@@ -33,7 +36,14 @@ def load_upcoming_games(conn):
     return games[start.isna() | (start > now_utc())]
 
 
-def predict_today():
+def predict_today(only_missing=False):
+    """Predict today's games. With only_missing=True, only games that don't have a
+    prediction yet, so the frequent score runs can fill in anything a missed
+    prediction run left out (and return right away when nothing is missing)."""
+    if only_missing:
+        with get_conn() as conn:
+            if load_upcoming_games(conn, only_missing=True).empty:
+                return []
     if not MODEL_PATH.exists():
         raise SystemExit("No trained model found. Run: python run_pipeline.py train")
     bundle = joblib.load(MODEL_PATH)
@@ -41,7 +51,7 @@ def predict_today():
     model_name = bundle["metrics"]["model"]
 
     with get_conn() as conn:
-        upcoming = load_upcoming_games(conn)
+        upcoming = load_upcoming_games(conn, only_missing)
         history = read_df(conn, "SELECT * FROM historical_games")
     if upcoming.empty:
         print("[predict] no upcoming games to predict")

@@ -73,6 +73,11 @@ def main():
     if t in ("predict", "all"):
         from model.predict import predict_today
         predict_today()
+    if t == "today":
+        # Safety net: if a prediction run was skipped, delayed, or failed, the
+        # next score run (every 15 minutes) predicts any games still missing one.
+        from model.predict import predict_today
+        predict_today(only_missing=True)
     if t in ("odds", "predict", "all"):
         from pipeline.odds import update_odds
         update_odds()
